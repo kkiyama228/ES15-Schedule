@@ -17,7 +17,7 @@ function clean(v) { return String(v ?? "").replace(/\s+/g, " ").trim(); }
 function isES15(value) { return /ЭС\s*[-–—]?\s*15(?:\b|к)/i.test(clean(value)); }
 
 const http = axios.create({
-  timeout: 18000,
+  timeout: 60000,
   maxRedirects: 5,
   headers: {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
@@ -25,8 +25,8 @@ const http = axios.create({
   }
 });
 
-async function discoverScheduleUrl() {
-  const page = await http.get(OFFICIAL_PAGE, { responseType: "text" });
+async function requestWithRetry(url, options = {}, attempts = 2) {\n  let lastError;\n  for (let attempt = 1; attempt <= attempts; attempt++) {\n    try { return await http.get(url, options); }\n    catch (error) { lastError = error; if (attempt < attempts) await new Promise(resolve => setTimeout(resolve, 1200)); }\n  }\n  throw lastError;\n}\n\nasync function discoverScheduleUrl() {
+  const page = await requestWithRetry(OFFICIAL_PAGE, { responseType: "text" });
   const html = page.data;
   const links = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const match = links.find(([, href, label]) => /расписание занятий на 1 семестр/i.test(label.replace(/<[^>]+>/g, " ")) || /raspisanie_1_semestr_2026-2027\.(xlsx?|xlsm)/i.test(href));
