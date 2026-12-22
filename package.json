@@ -1,0 +1,14 @@
+{
+  "name": "es15-schedule",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Расписание и замены группы ЭС-15 ЧПТК",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "xlsx": "^0.18.5"
+  }
+}
