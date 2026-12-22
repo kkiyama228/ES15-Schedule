@@ -1,5 +1,6 @@
 const express = require("express");
 const XLSX = require("xlsx");
+const axios = require("axios");
 const path = require("path");
 
 const app = express();
@@ -15,10 +16,18 @@ app.get("/healthz", (_req, res) => res.json({ ok: true }));
 function clean(v) { return String(v ?? "").replace(/\s+/g, " ").trim(); }
 function isES15(value) { return /ЭС\s*[-–—]?\s*15(?:\b|к)/i.test(clean(value)); }
 
+const http = axios.create({
+  timeout: 18000,
+  maxRedirects: 5,
+  headers: {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+    "Accept": "text/html,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*"
+  }
+});
+
 async function discoverScheduleUrl() {
-  const page = await fetch(OFFICIAL_PAGE, { headers: { "User-Agent": "Mozilla/5.0 ES15-Schedule/1.0" } });
-  if (!page.ok) throw new Error("Страница расписания ЧПТК недоступна: HTTP " + page.status);
-  const html = await page.text();
+  const page = await http.get(OFFICIAL_PAGE, { responseType: "text" });
+  const html = page.data;
   const links = [...html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const match = links.find(([, href, label]) => /расписание занятий на 1 семестр/i.test(label.replace(/<[^>]+>/g, " ")) || /raspisanie_1_semestr_2026-2027\.(xlsx?|xlsm)/i.test(href));
   if (!match) throw new Error("Не удалось найти Excel-файл на официальной странице ЧПТК");
@@ -48,15 +57,13 @@ async function loadData(force = false) {
   if (!force && cache.value && Date.now() - cache.at < TTL) return cache.value;
   const scheduleUrl = await discoverScheduleUrl();
   const [scheduleResponse, replacementsResponse] = await Promise.all([
-    fetch(scheduleUrl, { headers: { "User-Agent": "Mozilla/5.0 ES15-Schedule/1.0" } }),
-    fetch(REPLACEMENTS_URL, { headers: { "User-Agent": "Mozilla/5.0 ES15-Schedule/1.0" } })
+    http.get(scheduleUrl, { responseType: "arraybuffer" }),
+    http.get(REPLACEMENTS_URL, { responseType: "text" })
   ]);
-  if (!scheduleResponse.ok) throw new Error("Не удалось скачать официальный Excel-файл: HTTP " + scheduleResponse.status);
-  if (!replacementsResponse.ok) throw new Error("Не удалось получить документ замен: HTTP " + replacementsResponse.status);
-  const bytes = Buffer.from(await scheduleResponse.arrayBuffer());
+  const bytes = Buffer.from(scheduleResponse.data);
   const workbook = XLSX.read(bytes, { type: "buffer" });
   const groupSchedule = extractGroupRows(workbook);
-  const html = await replacementsResponse.text();
+  const html = replacementsResponse.data;
   const text = html
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
